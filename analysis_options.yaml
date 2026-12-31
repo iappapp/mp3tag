@@ -1,0 +1,21 @@
+analyzer:
+  exclude:
+    - kid3/**
+    - build/**
+
+linter:
+  rules:
+    - avoid_empty_else
+    - avoid_relative_lib_imports
+    - await_only_futures
+    - camel_case_extensions
+    - camel_case_types
+    - curly_braces_in_flow_control_structures
+    - empty_catches
+    - hash_and_equals
+    - no_duplicate_case_values
+    - non_constant_identifier_names
+    - prefer_is_empty
+    - prefer_is_not_empty
+    - unrelated_type_equality_checks
+    - valid_regexps

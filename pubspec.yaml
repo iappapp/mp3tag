@@ -1,0 +1,19 @@
+name: mp3tag
+description: "MP3/MP4/M4A/FLAC/APE/WAV 标签与封面编辑器：纯 Dart 原生标签引擎，零第三方 pub 依赖。"
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

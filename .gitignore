@@ -1,0 +1,102 @@
+# 参考源码（kid3），不属于本工程
+kid3/
+
+# ---- IDE / 编辑器 ----
+.idea/
+*.iml
+*.ipr
+*.iws
+.fleet/
+.history/
+*.swp
+*.swo
+*~
+.vscode/
+*.code-workspace
+*.sublime-*
+# Visual Studio
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# ---- 系统文件 ----
+.DS_Store
+._*
+Thumbs.db
+
+# ---- FVM / Dart / Flutter ----
+.fvm/
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+.flutter-plugins
+.flutter-plugins-dependencies
+**/doc/api/
+/build/
+/coverage/
+app.*.symbols
+app.*.map.json
+
+# ---- Android ----
+/android/.gradle/
+/android/.kotlin/
+/android/.cxx/
+/android/captures/
+/android/local.properties
+/android/key.properties
+/android/app/debug/
+/android/app/profile/
+/android/app/release/
+/android/gradlew
+/android/gradlew.bat
+/android/gradle/wrapper/gradle-wrapper.jar
+**/GeneratedPluginRegistrant.java
+**/*.keystore
+**/*.jks
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# ---- macOS / Xcode ----
+/macos/Flutter/ephemeral/
+/macos/Pods/
+**/Flutter/ephemeral/
+**/Pods/
+**/xcuserdata/
+**/.symlinks/
+**/dgph
+*.xcuserstate
+DerivedData/
+
+# ---- Windows / Visual Studio ----
+/windows/flutter/ephemeral/
+/windows/.vs/
+/windows/runner/Debug/
+/windows/runner/Release/
+x64/
+x86/
+
+# ---- 编译产物 / 临时文件 ----
+*.class
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.ipa
+*.log
+*.tmp
+*.bak
+migrate_working_dir/
+.build/
+.buildlog/
+.atom/
+.svn/
+.swiftpm/
