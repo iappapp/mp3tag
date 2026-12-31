@@ -1,4 +1,15 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
+
+/// 当前运行平台的界面风格：macOS / Windows / 其它（Android，Material）。
+enum UiPlatform { macos, windows, material }
+
+UiPlatform uiPlatform() {
+  if (Platform.isMacOS) return UiPlatform.macos;
+  if (Platform.isWindows) return UiPlatform.windows;
+  return UiPlatform.material;
+}
 
 /// 仿 macOS 系统外观的配色（对照参考图取色）。
 class AppColors {

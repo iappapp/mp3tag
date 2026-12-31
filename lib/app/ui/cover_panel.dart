@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/covers.dart';
 import '../state/tag_editor_state.dart';
+import 'dialogs.dart';
 import 'palette.dart';
 
 /// 左侧底部封面区：宽高一致的正方形，宽度与左侧边栏一致（铺满边栏宽度）。
@@ -118,7 +119,7 @@ class CoverPanel extends StatelessWidget {
     if (bytes == null) return;
     final err = state.importCoverBytes(bytes);
     if (err != null && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      await showMessageDialog(context, title: '无法导入封面', message: err);
     }
   }
 }

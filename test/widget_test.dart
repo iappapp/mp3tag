@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mp3tag/app/platform/store.dart';
 import 'package:mp3tag/app/state/tag_editor_state.dart';
+import 'package:mp3tag/app/ui/dialogs.dart';
 import 'package:mp3tag/app/ui/home_page.dart';
 import 'package:mp3tag/core/fields.dart';
 import 'package:mp3tag/core/tag_service.dart';
@@ -197,5 +198,50 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('field-title')), findsOneWidget);
+  });
+
+  testWidgets('平台风格对话框：保存结果与未保存询问', (tester) async {
+    String? dirtyResult;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (ctx) => Column(
+            children: [
+              TextButton(
+                onPressed: () => showSummaryDialog(
+                  ctx,
+                  const ApplySummary(ok: 2, failed: 1, errors: ['a.mp3：写入失败']),
+                ),
+                child: const Text('open-summary'),
+              ),
+              TextButton(
+                onPressed: () async {
+                  dirtyResult = await showDirtyDialog(ctx);
+                },
+                child: const Text('open-dirty'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('open-summary'));
+    await tester.pumpAndSettle();
+    expect(find.text('写入完成（有失败）'), findsOneWidget);
+    expect(find.text('成功 2 个，失败 1 个'), findsOneWidget);
+    expect(find.textContaining('a.mp3：写入失败'), findsOneWidget);
+    final confirm = Platform.isMacOS ? '好' : (Platform.isWindows ? '确定' : '好的');
+    await tester.tap(find.text(confirm));
+    await tester.pumpAndSettle();
+    expect(find.text('写入完成（有失败）'), findsNothing);
+
+    await tester.tap(find.text('open-dirty'));
+    await tester.pumpAndSettle();
+    expect(find.text('有未应用的修改'), findsOneWidget);
+    await tester.tap(find.text('放弃修改'));
+    await tester.pumpAndSettle();
+    expect(dirtyResult, 'discard');
+    expect(find.text('有未应用的修改'), findsNothing);
   });
 }

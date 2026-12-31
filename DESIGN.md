@@ -493,6 +493,9 @@ class WriteFailed      extends TagException {}   // 写临时文件/替换/回�
   - 标签存在性：MP4 无 ilst、ADTS AAC 无 ID3v2 时摘要标签为「无标签」（此前误显示 MP4 / ID3v2.3）。
   - 兼容性：ID3v2.4 帧长未按 syncsafe 编码的旧文件（旧 iTunes）按普通大端兜底解析；MP4 文本 data 类型 2（UTF-16）可解码。
   - 实测（真实 afconvert 生成的 M4A / WAV / FLAC）编辑全部字段 + 封面后回读一致、`afinfo` 正常、M4A 内未知 `----` freeform 项保留。
-- **验证**：`fvm flutter analyze` 零告警；57 个测试（core 45、状态层 6、SAF 模拟 2、widget 4，含「widget 已挂载后再选中文件，表单应同步显示标签值」回归测试）全部通过；
+- **平台风格对话框**：`dialogs.dart` 按 `uiPlatform()` 分支——macOS 仿 NSAlert（#ECECEC 圆角面板、自绘应用图标、系统蓝默认按钮、回车触发默认按钮）；
+  Windows 仿系统消息框（白底正文 + #F0F0F0 按钮条、默认按钮 #0078D7 描边）；Android 保持 Material 3 `AlertDialog`。
+  保存结果、未保存询问、封面导入失败提示均走同一套对话框（不再用 SnackBar）。
+- **验证**：`fvm flutter analyze` 零告警；58 个测试（core 45、状态层 6、SAF 模拟 2、widget 5，含「widget 已挂载后再选中文件，表单应同步显示标签值」与平台风格对话框回归测试）全部通过；
   用 macOS `afconvert` 生成的真实 WAV/M4A/FLAC 写入标签后 `afinfo`/`afconvert` 解码正常（M4A 的 stco 偏移 4096→4348 已自动修补）。
 - **构建验证**：`fvm flutter build macos --debug` 与 `fvm flutter build apk --debug` 均成功（macOS 应用启动烟测正常）；Windows 原生代码需在 Windows 机器上 `fvm flutter build windows` 验证（本机为 macOS，未编译）。
