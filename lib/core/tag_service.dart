@@ -115,6 +115,10 @@ FileSummary summarizeModel(MediaFile file) {
     label = 'INFO';
   } else if (file.tagOfKind(TagKind.id3v1)?.frames.isNotEmpty ?? false) {
     label = 'ID3v1';
+  } else if (file.container == ContainerKind.mp3 &&
+      (file.tagOfKind(TagKind.apev2)?.frames.isNotEmpty ?? false)) {
+    // MP3 尾部只有 APEv2 时，表单显示的是它的只读视图
+    label = file.tagOfKind(TagKind.apev2)!.version == '1000' ? 'APEv1' : 'APEv2';
   } else {
     label = '无标签';
   }
@@ -315,14 +319,35 @@ class TagService {
       final model = await read(path);
       final primaryKind = primaryKindFor(model.container);
       TagInstance? primary = model.tagOfKind(primaryKind);
+      final primaryAbsent = primary == null || primary.meta['present'] == false;
       if (primary == null) {
         primary = _newPrimary(model.container);
         model.tags.insert(0, primary);
+      } else if (primaryAbsent) {
+        // 迁移：主标签原本不存在、界面靠次要标签（ID3v1 / RIFF INFO / MP3 尾部
+        // APEv2 只读视图）兜底显示时，先把次要标签里已有的字段复制进新主标签，
+        // 再叠加本次改动；否则首次保存后主标签会遮住次要标签，未改动的字段会“消失”。
+        for (final t in model.tags) {
+          if (identical(t, primary)) continue;
+          if (t.kind != TagKind.id3v1 &&
+              t.kind != TagKind.riffInfo &&
+              t.kind != TagKind.apev2) {
+            continue;
+          }
+          for (final f in TagField.values) {
+            if (f == TagField.cover) continue;
+            if (!kindSupportsField(t.kind, f)) continue;
+            final v = readField(t, f);
+            if (v != null && v.isNotEmpty) writeField(primary, f, v);
+          }
+        }
+        primary.meta['present'] = true;
       }
+      final p = primary;
       for (final e in changes.entries) {
-        writeField(primary, e.key, e.value);
+        writeField(p, e.key, e.value);
       }
-      if (applyCover) writeCover(primary, cover);
+      if (applyCover) writeCover(p, cover);
 
       if (model.container == ContainerKind.mp3 && options.syncId3v1) {
         var id3v1 = model.tagOfKind(TagKind.id3v1);

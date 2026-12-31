@@ -122,13 +122,15 @@ void writeField(TagInstance tag, TagField field, String value) {
 CoverArt? readCover(TagInstance tag) {
   switch (tag.kind) {
     case TagKind.id3v2:
+      CoverArt? fallback;
       for (final f in tag.frames) {
         if (f.id == 'APIC' && f.value is PictureValue) {
           final c = (f.value as PictureValue).cover;
           if (c.pictureType == 3) return c;
+          fallback ??= c;
         }
       }
-      return null;
+      return fallback;
     case TagKind.vorbis:
       CoverArt? fallback;
       for (final f in tag.frames) {
@@ -169,6 +171,10 @@ void writeCover(TagInstance tag, CoverArt? cover) {
           f.id == 'APIC' &&
           f.value is PictureValue &&
           (f.value as PictureValue).cover.pictureType == 3);
+      if (cover == null) {
+        // 删除封面时把其它类型的 APIC（作为兜底显示的封面）一并清掉
+        tag.frames.removeWhere((f) => f.id == 'APIC' && f.value is PictureValue);
+      }
       if (cover != null) {
         tag.frames.add(TagFrame('APIC', PictureValue(cover), meta: {
           'mime': cover.mime,
@@ -180,6 +186,7 @@ void writeCover(TagInstance tag, CoverArt? cover) {
     case TagKind.vorbis:
       tag.frames.removeWhere((f) {
         if (f.id != 'PICTURE' || f.value is! PictureValue) return false;
+        if (cover == null) return true; // 删除：所有 PICTURE 都清掉
         return (f.value as PictureValue).cover.pictureType == 3 ||
             f.meta['legacy'] == true;
       });
@@ -197,7 +204,8 @@ void writeCover(TagInstance tag, CoverArt? cover) {
       break;
     case TagKind.apev2:
       tag.frames.removeWhere((f) =>
-          f.id.toLowerCase() == 'cover art (front)' && f.value is PictureValue);
+          f.value is PictureValue &&
+          (cover == null || f.id.toLowerCase() == 'cover art (front)'));
       if (cover != null) {
         tag.frames.add(TagFrame('Cover Art (Front)', PictureValue(cover), meta: {
           'filename': cover.mime == 'image/png' ? 'cover.png' : 'cover.jpg',
@@ -338,7 +346,8 @@ String? _id3v2Read(TagInstance tag, TagField field) {
     case TagField.composer:
       return _textOf(tag, const ['TCOM']);
     case TagField.date:
-      return _textOf(tag, const ['TDRC', 'TYER']);
+      // 二者并存时不拼接：优先更精确的 TDRC，否则退回 TYER。
+      return _textOf(tag, const ['TDRC']) ?? _textOf(tag, const ['TYER']);
     case TagField.track:
       return _textOf(tag, const ['TRCK']);
     case TagField.genre:

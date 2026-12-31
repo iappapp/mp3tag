@@ -162,10 +162,13 @@ class Id3v2Codec {
       final id = latin1.decode(idBytes);
       int fsize;
       if (major == 4) {
-        if (!isValidSyncsafe(frameBytes, off + 4)) {
-          throw CorruptFile(path, '帧 $id 大小字段非法');
+        if (isValidSyncsafe(frameBytes, off + 4)) {
+          fsize = decodeSyncsafe(frameBytes, off + 4);
+        } else {
+          // 部分旧编码器（旧 iTunes 等）写 v2.4 帧长时没用 syncsafe，
+          // 按普通大端解析；若尺寸仍越界会在下面抛 CorruptFile。
+          fsize = bd.getUint32(off + 4, Endian.big);
         }
-        fsize = decodeSyncsafe(frameBytes, off + 4);
       } else {
         fsize = bd.getUint32(off + 4, Endian.big);
       }

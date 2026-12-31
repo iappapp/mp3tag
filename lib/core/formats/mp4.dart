@@ -103,7 +103,13 @@ class Mp4Codec {
       return MediaFile(
         path: path,
         container: ContainerKind.mp4,
-        tags: [TagInstance(kind: TagKind.mp4Ilst, frames: frames)],
+        tags: [
+          TagInstance(
+            kind: TagKind.mp4Ilst,
+            frames: frames,
+            meta: {'present': frames.isNotEmpty},
+          ),
+        ],
         warnings: warnings,
       );
     } finally {
@@ -280,6 +286,13 @@ class Mp4Codec {
     String value;
     if (dataType == 1) {
       value = utf8.decode(data, allowMalformed: true);
+    } else if (dataType == 2) {
+      // UTF-16：有 BOM 按 BOM，否则按大端
+      final hasBom = data.length >= 2 &&
+          ((data[0] == 0xFE && data[1] == 0xFF) || (data[0] == 0xFF && data[1] == 0xFE));
+      value = hasBom
+          ? decodeUtf16WithBom(data)
+          : decodeUtf16(data, bigEndian: true);
     } else {
       value = tryDecodeUtf8(data) ?? latin1.decode(data);
     }

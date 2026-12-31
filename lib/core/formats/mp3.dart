@@ -143,12 +143,16 @@ class AacCodec {
         if (tagLen != null) {
           final bytes = await readExactAt(raf, 0, tagLen);
           id3v2 = Id3v2Codec.parse(bytes, path: path).tag;
+          id3v2.meta['present'] = true;
         }
       }
       return MediaFile(
         path: path,
         container: ContainerKind.aacAdts,
-        tags: [id3v2 ?? TagInstance(kind: TagKind.id3v2, version: '2.3')],
+        tags: [
+          id3v2 ??
+              TagInstance(kind: TagKind.id3v2, version: '2.3', meta: {'present': false}),
+        ],
       );
     } finally {
       await raf.close();

@@ -7,6 +7,7 @@ import 'package:mp3tag/core/binio.dart';
 import 'package:mp3tag/core/covers.dart';
 import 'package:mp3tag/core/errors.dart';
 import 'package:mp3tag/core/fields.dart';
+import 'package:mp3tag/core/formats/apev2.dart';
 import 'package:mp3tag/core/formats/id3v1.dart';
 import 'package:mp3tag/core/formats/id3v2.dart';
 import 'package:mp3tag/core/model.dart';
@@ -256,6 +257,117 @@ void main() {
       expect(readField(t, TagField.date), '2024-01-02');
       expect(t.frames.any((f) => f.id == 'TDRC'), isTrue);
     });
+
+    test('仅 ID3v1 的 MP3 首次保存：已有字段迁移进新 ID3v2', () async {
+      final id3v1 = Id3v1Codec.serialize(TagInstance(
+        kind: TagKind.id3v1,
+        version: '1.1',
+        frames: [
+          TagFrame('title', TextValue(['Old Title'])),
+          TagFrame('artist', TextValue(['Old Artist'])),
+          TagFrame('album', TextValue(['Old Album'])),
+          TagFrame('year', TextValue(['1999'])),
+          TagFrame('track', TextValue(['7'])),
+        ],
+      ));
+      final path = writeFile('v1only.mp3', cat([audio, id3v1]));
+      var m = await svc.read(path);
+      expect(summarizeModel(m).tagLabel, 'ID3v1');
+
+      final r = await svc.apply(path, changes: {TagField.comment: 'note'});
+      expect(r.ok, isTrue, reason: r.error);
+      expect(r.summary?.tagLabel, 'ID3v2.3');
+      m = await svc.read(path);
+      // 未改动的字段不再“消失”
+      expect(readFieldFromFile(m, TagField.title), 'Old Title');
+      expect(readFieldFromFile(m, TagField.artist), 'Old Artist');
+      expect(readFieldFromFile(m, TagField.album), 'Old Album');
+      expect(readFieldFromFile(m, TagField.date), '1999');
+      expect(readFieldFromFile(m, TagField.track), '7');
+      expect(readFieldFromFile(m, TagField.comment), 'note');
+      // 旧 ID3v1 原样保留，音频不变
+      final bytes = File(path).readAsBytesSync();
+      expect(bytes.sublist(bytes.length - 128), id3v1);
+    });
+
+    test('v2.4 帧长未用 syncsafe 的旧文件也能读取并正常改写', () async {
+      // TXXX 负载 200 字节：普通大端长度 0x000000C8 不是合法 syncsafe
+      final bigPayload = [0x03, ...utf8.encode('K=${'x' * 198}')];
+      final plainSize = ByteWriter()
+        ..bytes(latin1.encode('TXXX'))
+        ..u32be(bigPayload.length)
+        ..u16be(0)
+        ..bytes(bigPayload);
+      final tit = id3FrameV24('TIT2', [0x03, ...utf8.encode('Legacy V24')]);
+      final path = writeFile('v24plain.mp3',
+          cat([id3Tag(4, [tit, plainSize.toBytes()]), audio]));
+      var m = await svc.read(path);
+      expect(readFieldFromFile(m, TagField.title), 'Legacy V24');
+      expect(m.tags.first.frames.any((f) => f.id == 'TXXX'), isTrue);
+
+      final r = await svc.apply(path, changes: {TagField.title: 'Fixed'});
+      expect(r.ok, isTrue, reason: r.error);
+      m = await svc.read(path);
+      expect(readFieldFromFile(m, TagField.title), 'Fixed');
+      expect(File(path).readAsBytesSync()[3], 4); // 仍是 v2.4
+    });
+
+    test('仅尾部 APEv2 的 MP3：摘要显示 APEv2，首次保存迁移进 ID3v2', () async {
+      final ape = Apev2Codec.serialize(TagInstance(
+        kind: TagKind.apev2,
+        version: '2000',
+        frames: [
+          TagFrame('Title', TextValue(['Ape Title'])),
+          TagFrame('Artist', TextValue(['Ape Artist'])),
+        ],
+      ));
+      final path = writeFile('apeonly.mp3', cat([audio, ape]));
+      var m = await svc.read(path);
+      expect(summarizeModel(m).tagLabel, 'APEv2');
+      expect(readFieldFromFile(m, TagField.title), 'Ape Title');
+
+      final r = await svc.apply(path, changes: {TagField.comment: 'note'});
+      expect(r.ok, isTrue, reason: r.error);
+      expect(r.summary?.tagLabel, 'ID3v2.3');
+      m = await svc.read(path);
+      expect(readFieldFromFile(m, TagField.title), 'Ape Title');
+      expect(readFieldFromFile(m, TagField.artist), 'Ape Artist');
+      expect(readFieldFromFile(m, TagField.comment), 'note');
+      // 原 APE 尾部原样保留
+      final bytes = File(path).readAsBytesSync();
+      expect(bytes.sublist(bytes.length - ape.length), ape);
+    });
+
+    test('TDRC 与 TYER 并存时日期优先取 TDRC，不拼接', () async {
+      final tag = id3Tag(3, [
+        id3FrameV23('TYER', [0x00, ...latin1.encode('2005')]),
+        id3FrameV23('TDRC', [0x00, ...latin1.encode('2005-06-01')]),
+      ]);
+      final path = writeFile('dates.mp3', cat([tag, audio]));
+      final m = await svc.read(path);
+      expect(readFieldFromFile(m, TagField.date), '2005-06-01');
+    });
+
+    test('非前置类型 APIC 兜底显示，删除封面时一并清除', () async {
+      final apic = ByteWriter()
+        ..u8(0)
+        ..bytes(latin1.encode('image/png'))
+        ..u8(0)
+        ..u8(0) // pictureType = Other
+        ..u8(0) // 空描述终止符
+        ..bytes(fakePng);
+      final picFrame = id3FrameV23('APIC', apic.toBytes());
+      final tit = id3FrameV23('TIT2', [0x00, ...latin1.encode('With Pic')]);
+      final path = writeFile('apic0.mp3', cat([id3Tag(3, [tit, picFrame]), audio]));
+      var m = await svc.read(path);
+      expect(readCoverFromFile(m)?.data, fakePng);
+
+      final r = await svc.apply(path, applyCover: true);
+      expect(r.ok, isTrue, reason: r.error);
+      m = await svc.read(path);
+      expect(readCoverFromFile(m), isNull);
+      expect(findAscii(File(path).readAsBytesSync(), 'APIC'), -1);
+    });
   });
 
   group('FLAC', () {
@@ -394,6 +506,26 @@ void main() {
       expect(readField(t, TagField.track), '3/12');
       expect(readField(t, TagField.date), '1998');
     });
+    test('非前置类型 PICTURE 兜底显示，删除封面时一并清除', () async {
+      final pic = pictureBlock(CoverArt(fakePng, mime: 'image/png', pictureType: 4));
+      final vc = vorbisCommentBlock(['TITLE=Back']);
+      final w = ByteWriter();
+      w.bytes(latin1.encode('fLaC'));
+      w.bytes(flacBlock(0, Uint8List(34), last: false));
+      w.bytes(flacBlock(4, vc, last: false));
+      w.bytes(flacBlock(6, pic, last: false));
+      w.bytes(flacBlock(1, Uint8List(8), last: true));
+      w.bytes(audio);
+      final path = writeFile('back.flac', w.toBytes());
+      var m = await svc.read(path);
+      expect(readCoverFromFile(m)?.data, fakePng);
+
+      final r = await svc.apply(path, applyCover: true);
+      expect(r.ok, isTrue, reason: r.error);
+      m = await svc.read(path);
+      expect(readCoverFromFile(m), isNull);
+      expect(findAscii(File(path).readAsBytesSync(), 'PICTURE'), -1);
+    });
   });
 
   group('MP4', () {
@@ -504,6 +636,25 @@ void main() {
       final path = writeFile('bad.m4a', cat([ftyp, w.toBytes()]));
       await expectLater(svc.read(path), throwsA(isA<CorruptFile>()));
     });
+    test('MP4 文本 data 类型 2（UTF-16 BOM）可正确解码', () async {
+      final utf16 = [0xFE, 0xFF, for (final c in '旧标题'.codeUnits) ...[c >> 8, c & 0xFF]];
+      final ilst = box('ilst', cat([ilstItem('©nam', dataAtom(2, utf16))]));
+      final path = writeFile('utf16.m4a', makeMp4(moovFirst: true, ilst: ilst));
+      final m = await svc.read(path);
+      expect(readFieldFromFile(m, TagField.title), '旧标题');
+    });
+
+    test('无 ilst 的 MP4 摘要为无标签，首次写入后为 MP4', () async {
+      final path = writeFile('empty.m4a', makeMp4(moovFirst: true));
+      var m = await svc.read(path);
+      expect(summarizeModel(m).tagLabel, '无标签');
+      final r = await svc.apply(path, changes: {TagField.title: 'T'});
+      expect(r.ok, isTrue, reason: r.error);
+      expect(r.summary?.tagLabel, 'MP4');
+      m = await svc.read(path);
+      expect(summarizeModel(m).tagLabel, 'MP4');
+      expect(readFieldFromFile(m, TagField.title), 'T');
+    });
   });
 
   group('APE', () {
@@ -592,6 +743,30 @@ void main() {
       expect(readField(parsed, TagField.genre), 'Rock');
       expect(parsed.version, '1.1');
     });
+    test('仅 ID3v1 的 APE 首次保存：已有字段迁移进新 APEv2', () async {
+      final id3v1 = Id3v1Codec.serialize(TagInstance(
+        kind: TagKind.id3v1,
+        version: '1.1',
+        frames: [
+          TagFrame('title', TextValue(['Old Title'])),
+          TagFrame('artist', TextValue(['Old Artist'])),
+          TagFrame('album', TextValue(['Old Album'])),
+        ],
+      ));
+      final path = writeFile('v1only.ape', cat([latin1.encode('MAC '), audio, id3v1]));
+      expect(summarizeModel(await svc.read(path)).tagLabel, 'ID3v1');
+
+      final r = await svc.apply(path, changes: {TagField.comment: 'note'});
+      expect(r.ok, isTrue, reason: r.error);
+      expect(r.summary?.tagLabel, 'APEv2');
+      final m = await svc.read(path);
+      expect(readFieldFromFile(m, TagField.title), 'Old Title');
+      expect(readFieldFromFile(m, TagField.artist), 'Old Artist');
+      expect(readFieldFromFile(m, TagField.album), 'Old Album');
+      expect(readFieldFromFile(m, TagField.comment), 'note');
+      final bytes = File(path).readAsBytesSync();
+      expect(bytes.sublist(bytes.length - 128), id3v1);
+    });
   });
 
   group('WAV', () {
@@ -647,6 +822,62 @@ void main() {
       expect(report.error, isNotNull);
       // 原文件未被破坏
       expect(File(path).readAsBytesSync().length, 12 + 8 + 16);
+    });
+    test('仅 INFO 的 WAV 只改一个字段：其余 INFO 字段迁移进 ID3 不丢失', () async {
+      final info = riffChunk('LIST', cat([
+        latin1.encode('INFO'),
+        riffChunk('INAM', latin1.encode('Old Info Title')),
+        riffChunk('IART', latin1.encode('Old Artist')),
+        riffChunk('IPRD', latin1.encode('Old Album')),
+        riffChunk('ITRK', latin1.encode('3')),
+      ]));
+      final body = cat([
+        latin1.encode('WAVE'),
+        riffChunk('fmt ', List.filled(16, 0)),
+        riffChunk('data', [1, 2, 3, 4]),
+        info,
+      ]);
+      final w = ByteWriter()
+        ..bytes(latin1.encode('RIFF'))
+        ..u32le(body.length)
+        ..bytes(body);
+      final path = writeFile('infoonly.wav', w.toBytes());
+      var m = await svc.read(path);
+      expect(summarizeModel(m).tagLabel, 'INFO');
+
+      final r = await svc.apply(path, changes: {TagField.title: 'New Title'});
+      expect(r.ok, isTrue, reason: r.error);
+      expect(r.summary?.tagLabel, 'ID3v2.3');
+      m = await svc.read(path);
+      expect(readFieldFromFile(m, TagField.title), 'New Title');
+      expect(readFieldFromFile(m, TagField.artist), 'Old Artist');
+      expect(readFieldFromFile(m, TagField.album), 'Old Album');
+      expect(readFieldFromFile(m, TagField.track), '3');
+      final bytes = File(path).readAsBytesSync();
+      final dataIdx = findAscii(bytes, 'data');
+      expect(bytes.sublist(dataIdx + 8, dataIdx + 12), [1, 2, 3, 4]);
+    });
+  });
+
+  group('AAC (ADTS)', () {
+    const audio = [0xFF, 0xF1, 0x50, 0x80, 0x02, 0x1F, 0xFC, 1, 2, 3, 4, 5, 6, 7];
+
+    test('无标签 ADTS 摘要为无标签，首次写入 ID3v2 后重读正常', () async {
+      final path = writeFile('a.aac', audio);
+      var m = await svc.read(path);
+      expect(m.container, ContainerKind.aacAdts);
+      expect(summarizeModel(m).tagLabel, '无标签');
+
+      final r = await svc.apply(path,
+          changes: {TagField.title: 'AAC 标题', TagField.artist: 'AA'});
+      expect(r.ok, isTrue, reason: r.error);
+      expect(r.summary?.tagLabel, 'ID3v2.3');
+      m = await svc.read(path);
+      expect(summarizeModel(m).tagLabel, 'ID3v2.3');
+      expect(readFieldFromFile(m, TagField.title), 'AAC 标题');
+      expect(readFieldFromFile(m, TagField.artist), 'AA');
+      final bytes = File(path).readAsBytesSync();
+      expect(bytes.sublist(bytes.length - audio.length), audio);
     });
   });
 

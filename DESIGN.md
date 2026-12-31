@@ -483,6 +483,16 @@ class WriteFailed      extends TagException {}   // 写临时文件/替换/回�
 - **FLAC（修复）**：旧式写在 VORBIS_COMMENT 里的 base64 `METADATA_BLOCK_PICTURE` 封面，此前只改文字字段保存时会因
   `legacy` 标记在注释与 PICTURE 块两处都被跳过而丢失——现在写回时统一升格为原生 PICTURE 块；`FlacCodec.read` 补上
   `present` 标记，没有任何 VORBIS_COMMENT 块的 FLAC 列表摘要显示「无标签」而不是「Vorbis」。
-- **验证**：`fvm flutter analyze` 零告警；46 个测试（core 34、状态层 6、SAF 模拟 2、widget 4，含「widget 已挂载后再选中文件，表单应同步显示标签值」回归测试）全部通过；
+- **逐格式迁移/兼容审计（第三轮）**：
+  - 首次保存迁移：仅靠次要标签显示的容器（MP3 仅 ID3v1、MP3 仅尾部 APEv2 只读视图、APE 仅 ID3v1、
+    WAV 仅 RIFF INFO）在首次写入新主标签前，先把次要标签里已有的字段复制进主标签再叠加本次改动，
+    修复“只改一个字段，其余字段被主标签遮住而消失”的问题；MP3 尾部只有 APEv2 时列表标签显示 APEv2。
+  - 封面兜底与删除：ID3v2 与 FLAC 的非前置类型图片（APIC type 0、PICTURE type 4 等）也作为兜底封面显示；
+    删除封面时清空所有图片帧（ID3v2 / FLAC / APE），避免兜底封面“删不掉”。
+  - 日期读取：ID3v2 同时含 TDRC 与 TYER 时优先 TDRC，不再拼接成 `2005 / 2005-06-01`。
+  - 标签存在性：MP4 无 ilst、ADTS AAC 无 ID3v2 时摘要标签为「无标签」（此前误显示 MP4 / ID3v2.3）。
+  - 兼容性：ID3v2.4 帧长未按 syncsafe 编码的旧文件（旧 iTunes）按普通大端兜底解析；MP4 文本 data 类型 2（UTF-16）可解码。
+  - 实测（真实 afconvert 生成的 M4A / WAV / FLAC）编辑全部字段 + 封面后回读一致、`afinfo` 正常、M4A 内未知 `----` freeform 项保留。
+- **验证**：`fvm flutter analyze` 零告警；57 个测试（core 45、状态层 6、SAF 模拟 2、widget 4，含「widget 已挂载后再选中文件，表单应同步显示标签值」回归测试）全部通过；
   用 macOS `afconvert` 生成的真实 WAV/M4A/FLAC 写入标签后 `afinfo`/`afconvert` 解码正常（M4A 的 stco 偏移 4096→4348 已自动修补）。
 - **构建验证**：`fvm flutter build macos --debug` 与 `fvm flutter build apk --debug` 均成功（macOS 应用启动烟测正常）；Windows 原生代码需在 Windows 机器上 `fvm flutter build windows` 验证（本机为 macOS，未编译）。
